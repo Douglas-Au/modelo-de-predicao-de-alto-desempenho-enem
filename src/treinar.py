@@ -182,13 +182,17 @@ def main(rapido=False):
     # Curvas ROC e PR
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.8))
     for nome, p in probs.items():
+        if nome.startswith("Dummy"):
+            a1.plot([0, 1], [0, 1], "k:", lw=1.0, label=f"{nome} ({roc_auc_score(yte, p):.3f})")
+            a2.axhline(yte.mean(), color="k", ls=":", lw=1.0,
+                       label=f"{nome} ({average_precision_score(yte, p):.3f})")
+            continue
         fpr, tpr, _ = roc_curve(yte, p)
         a1.plot(fpr, tpr, label=f"{nome} ({roc_auc_score(yte, p):.3f})")
         pr, rc, _ = precision_recall_curve(yte, p)
         a2.plot(rc, pr, label=f"{nome} ({average_precision_score(yte, p):.3f})")
-    a1.plot([0, 1], [0, 1], "k:", lw=.8)
     a1.set(xlabel="Taxa de falsos positivos", ylabel="Taxa de verdadeiros positivos", title="ROC")
-    a2.set(xlabel="Revocação", ylabel="Precisão", title="Precisão-Revocação")
+    a2.set(xlabel="Revocação", ylabel="Precisão", title="Precisão-Revocação", ylim=(0, 1.05))
     a1.legend(fontsize=7); a2.legend(fontsize=7)
     fig.tight_layout()
     salvar(fig, "07_curvas_roc_pr")
@@ -200,7 +204,7 @@ def main(rapido=False):
     ConfusionMatrixDisplay(confusion_matrix(yte, yhat),
                            display_labels=[f"< {CORTE_ALVO}", f"≥ {CORTE_ALVO}"]).plot(
         ax=ax, cmap="Blues", colorbar=False, values_format=",")
-    ax.set_title(f"{melhor} (limiar {lim:.2f})", fontsize=10)
+    ax.set(xlabel="Classe prevista", ylabel="Classe real", title=f"{melhor} (limiar {lim:.2f})")
     salvar(fig, "08_matriz_confusao")
 
     # ---- Interpretabilidade ----

@@ -24,7 +24,8 @@ ROT = json.loads(ROTULOS.read_text(encoding="utf-8")) if ROTULOS.exists() else {
 
 
 def rotulo(var, cod, tam=28):
-    txt = ROT.get(var, {}).get("opcoes", {}).get(str(cod), str(cod))
+    chave = str(int(cod)) if isinstance(cod, (float, np.floating)) and float(cod).is_integer() else str(cod)
+    txt = ROT.get(var, {}).get("opcoes", {}).get(chave, chave)
     return txt if len(txt) <= tam else txt[: tam - 1] + "…"
 
 
@@ -95,7 +96,8 @@ def main():
     painel = [p for p in painel if p[0] in df]
     fig, axes = plt.subplots(1, len(painel), figsize=(4.2 * len(painel), 3.6))
     for ax, (var, titulo) in zip(np.atleast_1d(axes), painel):
-        t = (df.assign(_v=df[var].fillna("Ausente"))
+        col = df[var].astype("object").where(df[var].notna(), "Ausente")
+        t = (df.assign(_v=col)
              .groupby("_v")[ALVO].agg(["mean", "size"]))
         t = t[t["size"] >= 200].sort_values("mean")
         ax.barh([rotulo(var, i, 22) for i in t.index], t["mean"] * 100, color=AZUL)
@@ -105,7 +107,7 @@ def main():
     salvar(fig, "04_taxa_por_grupo")
 
     # 5) Associação (V de Cramér) de cada atributo com o alvo
-    assoc = pd.Series({c: cramers_v(df[c].fillna("NA").astype(str), df[ALVO])
+    assoc = pd.Series({c: cramers_v(df[c].astype("object").where(df[c].notna(), "NA").astype(str), df[ALVO])
                        for c in ATRIBUTOS}).sort_values(ascending=False)
     assoc.to_csv(RESULTADOS / "eda_cramers_v.csv", header=["cramers_v"])
     top = assoc.head(15)
@@ -116,7 +118,7 @@ def main():
 
     # 6) Redundância entre atributos (V de Cramér par a par, 15 mais associados)
     cols = list(top.index)
-    amostra = df[cols].fillna("NA").astype(str).sample(min(30_000, len(df)), random_state=0)
+    amostra = df[cols].astype("object").fillna("NA").astype(str).sample(min(30_000, len(df)), random_state=0)
     m = pd.DataFrame(np.eye(len(cols)), index=cols, columns=cols)
     for i, a in enumerate(cols):
         for b in cols[i + 1:]:
