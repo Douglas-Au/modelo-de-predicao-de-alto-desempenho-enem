@@ -19,12 +19,18 @@ Projeto-IA/
 ├── app/
 │   ├── app.py              # Interface Streamlit (predição individual, lote CSV, ética e histórico)
 │   └── nucleo.py           # Validação de entradas, inferência com pipeline salvo, TreeSHAP e logs
+├── artigo/
+│   ├── artigo_sbc.pdf      # Artigo científico compilado no formato oficial SBC (12 páginas)
+│   ├── artigo_sbc.tex      # Código-fonte LaTeX do artigo
+│   ├── referencias.bib     # Base bibliográfica BibTeX (11 referências verificadas)
+│   ├── sbc-template.sty    # Estilo oficial SBC (não modificado)
+│   └── sbc.bst             # Estilo bibliográfico oficial SBC
 ├── modelos/
 │   ├── modelo_final.joblib # Pipeline completo salvo (SimpleImputer + OneHotEncoder + LightGBM)
 │   ├── metadados.json      # Hiperparâmetros, limiar ótimo, métricas e categorias vistas no treino
 │   └── rotulos.json        # Perguntas e opções extraídas do dicionário oficial do INEP
 ├── resultados/
-│   ├── figuras/            # 12 figuras em PDF e PNG (EDA, ROC/PR, confusão, SHAP, equidade)
+│   ├── figuras/            # Figuras 01–14 em PDF/PNG (EDA, ROC/PR, SHAP, equidade, arquitetura, app)
 │   └── *.csv / *.tex       # Tabelas de CV, teste, busca de hiperparâmetros e análise de grupos
 ├── src/
 │   ├── config.py           # Caminhos, atributos (34 variáveis), corte (600) e semente (42)

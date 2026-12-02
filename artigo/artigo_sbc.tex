@@ -1,0 +1,371 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{multirow}
+\usepackage{array}
+
+\sloppy
+
+\title{Predi\c{c}\~ao Explic\'avel de Alto Desempenho no ENEM 2023\\a partir de Vari\'aveis Sociodemogr\'aficas: Modelos, Equidade\\e Aplica\c{c}\~ao Interativa}
+
+\author{
+  Douglas Augusto de Brito e Silva\inst{1},
+  Anny Fabryne Santos Araujo\inst{1},\\
+  Vinicius Santos Cerveira\inst{1},
+  Andrey Filipe de Gois Sievers\inst{1}
+}
+
+\address{
+  Universidade Federal do Maranh\~ao (UFMA) -- Cidade Universit\'aria Dom Delgado\\
+  S\~ao Lu\'is -- MA -- Brasil
+  \email{douglasaugusto1927@gmail.com}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This work predicts high academic performance (overall mean $\ge 600$) in the 2023 Brazilian National High School Exam (ENEM) using exclusively 34 sociodemographic and socioeconomic questionnaire attributes, preventing data leakage from scores or attendance. Over 200,000 valid participants from INEP microdata (28.08\% positives), we compare Dummy, Logistic Regression, LightGBM, and Multilayer Perceptron (MLP) via 5-fold cross-validation and a 40,000-sample test set. LightGBM achieved AUC-ROC = 0.818, AUC-PR = 0.656, and F1 = 0.617. Permutation importance and TreeSHAP identify household income, computer access, and completion status as top predictors, while subgroup audits reveal error disparities across school types and race. The pipeline powers a Streamlit application.
+\end{abstract}
+
+\begin{resumo}
+Este trabalho investiga a predi\c{c}\~ao de alto desempenho (m\'edia geral $\ge 600$) no ENEM 2023 utilizando exclusivamente 34 atributos sociodemogr\'aficos e socioecon\^omicos, sem vazamento de notas ou presen\c{c}as. Sobre 200.000 participantes v\'alidos dos microdados do INEP (28,08\% positivos), comparamos Dummy, Regress\~ao Log\'istica, LightGBM e MLP via valida\c{c}\~ao cruzada 5-fold e teste isolado (40.000 registros). O LightGBM obteve o melhor resultado (AUC-ROC = 0,818; AUC-PR = 0,656; F1 = 0,617). Permuta\c{c}\~ao e TreeSHAP apontam renda familiar, computador em casa e situa\c{c}\~ao de conclus\~ao como principais preditores, enquanto auditorias revelam disparidades de erro por rede escolar e ra\c{c}a. O pipeline integra uma aplica\c{c}\~ao Streamlit.
+\end{resumo}
+
+% ============================================================================
+\section{Introdu\c{c}\~ao}
+% ============================================================================
+
+O Exame Nacional do Ensino M\'edio (ENEM), conduzido anualmente pelo Instituto Nacional de Estudos e Pesquisas Educacionais An\'isio Teixeira (INEP), constitui a principal porta de acesso ao ensino superior p\'ublico e privado no Brasil~\cite{inep2023microdados}. Al\'em da fun\c{c}\~ao seletiva, o exame gera um retrato detalhado da educa\c{c}\~ao b\'asica brasileira ao combinar o desempenho nas quatro \'areas de conhecimento e na reda\c{c}\~ao com um question\'ario socioecon\^omico respondido por milh\~oes de inscritos.
+
+Compreender como condi\c{c}\~oes materiais, capital cultural familiar e contexto escolar se associam ao desempenho acad\^emico \'e central para o diagn\'ostico de desigualdades educacionais. Contudo, a formula\c{c}\~ao de modelos preditivos nesse dom\'inio exige rigor metodol\'ogico em duas frentes: primeiro, evitar o vazamento de dados (\textit{data leakage}) decorrente da inclus\~ao inadvertida de vari\'aveis posteriores \`a inscri\c{c}\~ao (como notas parciais ou indicadores de presen\c{c}a); segundo, acompanhar o desempenho global com interpretabilidade e auditoria de equidade entre subgrupos sociodemogr\'aficos, pois modelos treinados sobre dados hist\'oricos reproduzem assimetrias estruturais~\cite{baker2022algorithmic,luz2026enem}.
+
+Neste trabalho, formulamos a tarefa como classifica\c{c}\~ao bin\'aria supervisionada: estimar a probabilidade de um participante v\'alido do ENEM 2023 atingir m\'edia geral igual ou superior a 600 pontos utilizando exclusivamente 34 atributos sociodemogr\'aficos e do question\'ario socioecon\^omico.\footnote{C\'odigo-fonte, modelos salvos, testes e aplica\c{c}\~ao dispon\'iveis em: \url{https://github.com/Douglas-Au/Projeto-IA}} O corte em 600 pontos reflete uma faixa competitiva de ingresso em cursos superiores e resulta em preval\^encia positiva de 28,08\%, configurando um cen\'ario moderadamente desbalanceado.
+
+As principais contribui\c{c}\~oes deste artigo s\~ao: (i) um protocolo experimental reprodut\'ivel e livre de vazamento aplicado a 200.000 participantes dos microdados do ENEM 2023, comparando um \textit{baseline} majorit\'ario (\textit{Dummy}), Regress\~ao Log\'istica, LightGBM e Rede Neural Multicamadas (MLP); (ii) interpreta\c{c}\~ao global e local via import\^ancia por permuta\c{c}\~ao, coeficientes lineares e TreeSHAP; (iii) auditoria quantitativa de taxas de erro por rede escolar, cor/ra\c{c}a, sexo e macrorregi\~ao; e (iv) implanta\c{c}\~ao do \textit{pipeline} completo em uma aplica\c{c}\~ao web interativa em Streamlit com valida\c{c}\~ao de entradas, predi\c{c}\~ao em lote e explica\c{c}\~oes locais em tempo real.
+
+% ============================================================================
+\section{Fundamenta\c{c}\~ao Te\'orica}
+% ============================================================================
+
+Seja $\mathcal{D} = \{(\mathbf{x}_i, y_i)\}_{i=1}^{N}$ um conjunto de dados tabulares categ\'oricos com $y_i \in \{0, 1\}$, onde $y_i = 1$ indica m\'edia geral $\ge 600$. O objetivo \'e aprender um estimador $\hat{p}(\mathbf{x}) \approx P(Y = 1 \mid \mathbf{X} = \mathbf{x})$ e um limiar de decis\~ao $\tau \in (0, 1)$ que equilibre precis\~ao e revoca\c{c}\~ao na classe minorit\'aria.
+
+\textbf{Modelos comparados.} Como \textit{baseline} trivial, o classificador \textit{Dummy (prior)} estima a probabilidade constante igual \`a preval\^encia emp\'irica do treino. Como \textit{baseline} linear interpret\'avel, a \textbf{Regress\~ao Log\'istica} modela o log-odds linearmente, $\log \frac{p}{1-p} = \mathbf{w}^\top \mathbf{z} + b$, sob regulariza\c{c}\~ao $L_2$ controlada por $C$ e pondera\c{c}\~ao inversa \`as frequ\^encias das classes (\textit{class\_weight='balanced'}).
+
+Para capturar intera\c{c}\~oes n\~ao lineares de alta ordem em dados tabulares codificados por \textit{one-hot encoding}, empregamos o \textbf{LightGBM}~\cite{ke2017lightgbm}, uma implementa\c{c}\~ao de \textit{Gradient Boosted Decision Trees} que combina amostragem baseada em gradiente (GOSS), agrupamento exclusivo de atributos esparsos (EFB) e crescimento de \'arvores orientado por folhas (\textit{leaf-wise}), oferecendo elevada velocidade de treinamento e capacidade de generaliza\c{c}\~ao. Como terceira fam\'ilia de modelos, avaliamos uma \textbf{Rede Neural Multicamadas (MLP)} treinada por retropropaga\c{c}\~ao com ativa\c{c}\~ao ReLU, otimizador Adam, penalidade $L_2$ ($\alpha$) e parada antecipada (\textit{early stopping}) em parcela de valida\c{c}\~ao interna~\cite{pedregosa2011scikitlearn}.
+
+\textbf{M\'etricas de avalia\c{c}\~ao.} Em problemas desbalanceados, a acur\'acia simples pode mascarar falhas na classe minorit\'aria. Por isso, adotamos a \'area sob a curva ROC (\textbf{AUC-ROC}), invariante a limiares; a \'area sob a curva Precis\~ao-Revoca\c{c}\~ao (\textbf{AUC-PR}), mais sens\'ivel ao desempenho na classe positiva; e, ap\'os sele\c{c}\~ao de $\tau$ que maximiza F1 nas predi\c{c}\~oes \textit{out-of-fold}, reportamos \textbf{F1}, \textbf{Precis\~ao}, \textbf{Revoca\c{c}\~ao (TPR)}, \textbf{Acur\'acia balanceada} e matriz de confus\~ao.
+
+\textbf{Interpretabilidade e equidade.} O arcabou\c{c}o \textbf{SHAP} (\textit{SHapley Additive exPlanations})~\cite{lundberg2017shap} unifica m\'etodos de atribui\c{c}\~ao aditiva por meio dos valores de Shapley da teoria dos jogos cooperativos, garantindo acur\'acia local, aus\^encia e consist\^encia. Para conjuntos de \'arvores, o algoritmo \textbf{TreeSHAP}~\cite{lundberg2020treeshap} calcula valores de Shapley exatos em tempo polinomial:
+\begin{equation}
+  g(\mathbf{z}') = \phi_0 + \sum_{j=1}^{M} \phi_j z'_j,
+\end{equation}
+em que $\phi_0$ representa o valor-base em \textit{log-odds} e $\phi_j$ a contribui\c{c}\~ao marginal do atributo $j$. Complementarmente, utilizamos a import\^ancia por permuta\c{c}\~ao no espa\c{c}o original das 34 vari\'aveis, mensurando a queda m\'edia da AUC-ROC ao embaralhar cada atributo no conjunto de teste. Sob a \'otica de equidade algor\'itmica~\cite{mehrabi2021survey,baker2022algorithmic}, auditamos disparidades de taxa de verdadeiros positivos (TPR) e taxa de falsos positivos (FPR) entre grupos sens\'iveis, avaliando limites de igualdade de oportunidades.
+
+% ============================================================================
+\section{Trabalhos Relacionados}
+% ============================================================================
+
+A aplica\c{c}\~ao de t\'ecnicas de aprendizado de m\'aquina e minera\c{c}\~ao de dados educacionais sobre os microdados do ENEM tem se consolidado na literatura nacional para investiga\c{c}\~ao de determinantes socioecon\^omicos e risco de baixo desempenho.
+
+\cite{adeodato2014enem} combinaram microdados do ENEM e do Censo Escolar no n\'ivel agregado de escolas privadas brasileiras utilizando Regress\~ao Log\'istica e \'Arvores de Decis\~ao para gerar escores de propens\~ao ao sucesso escolar e regras de decis\~ao avaliadas por AUC-ROC e Max\_KS. Embora pioneiro no uso orientado ao dom\'inio, o trabalho concentrou-se no gr\~ao institucional e n\~ao incorporou interpreta\c{c}\~ao local baseada em valores de Shapley nem aplica\c{c}\~ao final para usu\'arios.
+
+Em perspectiva longitudinal, \cite{franco2020enem} aplicaram algoritmos de sele\c{c}\~ao de atributos e classifica\c{c}\~ao sobre uma s\'erie hist\'orica de 22 anos dos microdados do ENEM (1998--2019), confirmando a persist\^encia temporal de indicadores como escolaridade dos pais e renda familiar entre os fatores mais associados ao desempenho. Mais recentemente, \cite{tertulino2026enem} analisaram 51.091 registros do ENEM 2022 no estado do Rio Grande do Norte com \textit{Random Forest} e explicabilidade via SHAP, evidenciando como capital econ\^omico, escolaridade parental e depend\^encia administrativa da escola polarizam as notas previstas.
+
+Com foco direto no ENEM 2023 e em vari\'aveis exclusivamente socioecon\^omicas, \cite{luz2026enem} avaliaram modelos de \textit{gradient boosting} (XGBoost e CatBoost) aliados a \textit{embeddings} sem\^anticos para prever risco de desempenho abaixo da m\'edia nacional, alcan\c{c}ando F1 em torno de 0,76 e discutindo as implica\c{c}\~oes \'eticas contra o uso estigmatizante de tais predi\c{c}\~oes.
+
+A Tabela~\ref{tab:relacionados} sintetiza a compara\c{c}\~ao entre os trabalhos relacionados e a nossa abordagem. Diferentemente dos estudos anteriores, este trabalho combina uma amostra nacional de 200.000 participantes do ENEM 2023 com compara\c{c}\~ao estat\'istica entre tr\^es fam\'ilias distintas de modelos (linear, \textit{boosting} e rede neural), auditoria quantitativa de equidade por subgrupos e implanta\c{c}\~ao reprodut\'ivel do \textit{pipeline} em aplica\c{c}\~ao web interativa com explica\c{c}\~oes locais via TreeSHAP.
+
+\begin{table}[ht]
+\centering
+\caption{Comparativo entre trabalhos relacionados sobre predi\c{c}\~ao de desempenho no ENEM e a abordagem proposta.}
+\label{tab:relacionados}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.3cm}@{}}
+\toprule
+\textbf{Trabalho} & \textbf{Base / Recorte} & \textbf{Modelos} & \textbf{XAI / \'Etica} & \textbf{Entrega / Lacuna} \\
+\midrule
+\cite{adeodato2014enem} & ENEM + Censo (escolas privadas) & Regress\~ao Log\'istica, \'Arvore de Decis\~ao & Regras de decis\~ao; sem XAI moderna & Foco institucional; sem aplica\c{c}\~ao web ou auditoria racial/regional. \\
+\addlinespace
+\cite{franco2020enem} & ENEM 1998--2019 (22 edi\c{c}\~oes) & Sele\c{c}\~ao de atributos e classificadores & Ranking de atributos & Sem an\'alise SHAP local, auditoria de equidade ou sistema implantado. \\
+\addlinespace
+\cite{tertulino2026enem} & ENEM 2022 (RN, $n=51.091$) & Random Forest & SHAP global e local & Recorte estadual; sem rede neural nem aplica\c{c}\~ao interativa. \\
+\addlinespace
+\cite{luz2026enem} & ENEM 2023 (nacional) & XGBoost, CatBoost, \textit{embeddings} & Discuss\~ao \'etica qualitativa & Sem auditoria num\'erica de TPR/FPR por grupo nem aplica\c{c}\~ao final. \\
+\addlinespace
+\textbf{Este trabalho} & \textbf{ENEM 2023} ($n=200.000$) & \textbf{Dummy, LogReg, LightGBM, MLP} & \textbf{Permuta\c{c}\~ao, TreeSHAP e auditoria TPR/FPR} & \textbf{Aplica\c{c}\~ao Streamlit validada, predi\c{c}\~ao em lote e testes.} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Metodologia}
+% ============================================================================
+
+\subsection{Dados, Privacidade e Formula\c{c}\~ao do Problema}
+
+Utilizamos os Microdados do ENEM 2023 disponibilizados pelo INEP~\cite{inep2023microdados} sob pol\'itica de dados abertos governamentais (licen\c{c}a Creative Commons CC BY-ND, com cita\c{c}\~ao obrigat\'oria da fonte). Em conformidade com a Lei Geral de Prote\c{c}\~ao de Dados (LGPD), os registros p\'ublicos passam por anonimiza\c{c}\~ao pr\'evia pelo \'org\~ao, sem nomes, CPFs ou informa\c{c}\~oes de contato.
+
+Dos 3.933.955 inscritos no arquivo bruto (\texttt{MICRODADOS\_ENEM\_2023.csv}), filtramos apenas participantes com presen\c{c}a confirmada nas quatro provas objetivas (\texttt{TP\_PRESENCA\_*} $= 1$) e reda\c{c}\~ao regular (\texttt{TP\_STATUS\_REDACAO} $= 1$). Sobre esse universo v\'alido, extra\'imos uma amostra aleat\'oria de $N = 200.000$ registros (\textit{seed} $= 42$), salvos em formato colunar Parquet. O alvo bin\'ario \texttt{ALTO\_DESEMPENHO} foi definido como $1$ quando a m\'edia aritm\'etica das cinco notas (\texttt{CN}, \texttt{CH}, \texttt{LC}, \texttt{MT} e \texttt{REDACAO}) atinge ao menos $600$ pontos, e $0$ caso contr\'ario.
+
+Para evitar qualquer vazamento de dados (\textit{data leakage}), todas as colunas de notas, presen\c{c}as e status de reda\c{c}\~ao foram removidas da matriz de entrada $\mathbf{X}$, restando exclusivamente $34$ atributos categ\'oricos dispon\'iveis no momento da inscri\c{c}\~ao: $9$ vari\'aveis demogr\'aficas e escolares (\texttt{TP\_FAIXA\_ETARIA}, \texttt{TP\_SEXO}, \texttt{TP\_ESTADO\_CIVIL}, \texttt{TP\_COR\_RACA}, \texttt{TP\_ST\_CONCLUSAO}, \texttt{TP\_ESCOLA}, \texttt{TP\_DEPENDENCIA\_ADM\_ESC}, \texttt{TP\_LOCALIZACAO\_ESC} e \texttt{SG\_UF\_PROVA}) e as $25$ quest\~oes do question\'ario socioecon\^omico (\texttt{Q001} a \texttt{Q025}).
+
+\subsection{An\'alise Explorat\'oria}
+
+A Tabela~\ref{tab:eda_notas} resume a distribui\c{c}\~ao das notas na amostra. A m\'edia geral apresentou m\'edia de $547{,}5 \pm 89{,}2$ pontos (mediana $543{,}6$, intervalo interquartil $[482{,}8;\, 609{,}2]$), resultando em $28{,}08\%$ de participantes na classe positiva ($\ge 600$), conforme ilustrado na Figura~\ref{fig:eda_dist_renda} (esquerda). Os zeros observados nas provas objetivas decorrem do desempenho na prova correspondente, sem valores an\^omalos negativos ou acima da escala do exame.
+
+\begin{table}[ht]
+\centering
+\caption{Estat\'isticas descritivas das notas na amostra ($n = 200.000$).}
+\label{tab:eda_notas}
+\footnotesize
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+\textbf{Componente} & \textbf{M\'edia} & \textbf{Desv. Pad.} & \textbf{M\'in.} & \textbf{Q1 (25\%)} & \textbf{Mediana} & \textbf{Q3 (75\%)} & \textbf{M\'ax.} \\
+\midrule
+Ci\^encias da Natureza & 498,4 & 86,6 & 0,0 & 443,1 & 496,6 & 553,3 & 868,4 \\
+Ci\^encias Humanas & 529,0 & 85,7 & 0,0 & 475,0 & 535,6 & 588,7 & 823,0 \\
+Linguagens e C\'odigos & 522,8 & 72,8 & 0,0 & 477,0 & 527,1 & 573,4 & 795,4 \\
+Matem\'atica & 537,9 & 130,7 & 0,0 & 435,6 & 528,9 & 634,5 & 958,6 \\
+Reda\c{c}\~ao & 649,5 & 174,8 & 40,0 & 520,0 & 640,0 & 800,0 & 1000,0 \\
+\textbf{M\'edia Geral} & \textbf{547,5} & \textbf{89,2} & \textbf{56,0} & \textbf{482,8} & \textbf{543,6} & \textbf{609,2} & \textbf{843,5} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Quanto \`a completude dos dados, apenas dois atributos apresentaram valores ausentes: \texttt{TP\_DEPENDENCIA\_ADM\_ESC} e \texttt{TP\_LOCALIZACAO\_ESC}, ambos com exatamente $73{,}12\%$ ($146.239$) de aus\^encias. Esse padr\~ao n\~ao \'e aleat\'orio, pois o INEP omite os metadados da escola para candidatos egressos (\texttt{TP\_ESCOLA = 1}) ou sem v\'inculo escolar atual; logo, a aus\^encia carrega informa\c{c}\~ao substantiva e foi preservada como categoria pr\'opria.
+
+A Figura~\ref{fig:eda_dist_renda} (direita) evidencia um gradiente socioecon\^omico acentuado na faixa de renda familiar (\texttt{Q006}): apenas $7{,}3\%$ dos participantes sem renda (faixa A) e $11{,}6\%$ na faixa B (at\'e R\$~1.320) atingem m\'edia $\ge 600$, contra $73{,}5\%$ na faixa Q (acima de R\$~26.400). A Figura~\ref{fig:eda_grupos_cramer} refor\c{c}a disparidades an\'alogas por rede escolar, cor/ra\c{c}a e escolaridade materna, bem como o ranking de associa\c{c}\~ao via $V$ de Cram\'er, liderado por renda (\texttt{Q006}, $V = 0{,}409$), computador em casa (\texttt{Q024}, $V = 0{,}372$), ocupa\c{c}\~ao do pai (\texttt{Q003}, $V = 0{,}340$) e escolaridade dos pais (\texttt{Q001}, $V = 0{,}330$; \texttt{Q002}, $V = 0{,}319$).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.49\textwidth]{../resultados/figuras/01_distribuicao_media.pdf}
+  \hfill
+  \includegraphics[width=0.49\textwidth]{../resultados/figuras/03_taxa_por_renda.pdf}
+  \caption{An\'alise explorat\'oria: distribui\c{c}\~ao da m\'edia geral com o corte em 600 pontos (esquerda) e propor\c{c}\~ao de alto desempenho por faixa de renda familiar \texttt{Q006} (direita).}
+  \label{fig:eda_dist_renda}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.56\textwidth]{../resultados/figuras/04_taxa_por_grupo.pdf}
+  \hfill
+  \includegraphics[width=0.42\textwidth]{../resultados/figuras/05_associacao_alvo.pdf}
+  \caption{Taxa de alto desempenho por rede escolar, cor/ra\c{c}a e escolaridade materna (esquerda) e os 15 atributos com maior associa\c{c}\~ao $V$ de Cram\'er com o alvo (direita).}
+  \label{fig:eda_grupos_cramer}
+\end{figure}
+
+\subsection{Pr\'e-processamento e Protocolo Experimental}
+
+Todos os c\'odigos dos 34 atributos s\~ao convertidos para cadeias de texto (\textit{strings}) de modo uniforme entre treino, teste e aplica\c{c}\~ao. Mesmo vari\'aveis ordinais (como renda e escolaridade) s\~ao mantidas como categ\'oricas, evitando impor dist\^ancias num\'ericas arbitr\'arias entre faixas salariais. O conjunto de $200.000$ registros foi dividido em \textbf{treino ($80\%$, $160.000$)} e \textbf{teste ($20\%$, $40.000$)} por amostragem estratificada com semente fixa ($\texttt{SEED} = 42$). O conjunto de teste permaneceu isolado at\'e a avalia\c{c}\~ao final.
+
+O pr\'e-processamento foi encapsulado integralmente em um \texttt{Pipeline} do \texttt{scikit-learn}~\cite{pedregosa2011scikitlearn}: (i) \texttt{SimpleImputer} substitui nulos escolares pela categoria expl\'icita \texttt{'Ausente'}; e (ii) \texttt{OneHotEncoder} (\texttt{min\_frequency=20}, tratando categorias desconhecidas como infrequentes) gera vetores esparsos. Ajustado apenas no treino (e em cada dobra da CV), o \textit{pipeline} elimina qualquer risco de vazamento.
+
+Para o ajuste de hiperpar\^ametros, executamos \texttt{RandomizedSearchCV} (3 dobras, $15$ itera\c{c}\~oes, otimizando \texttt{roc\_auc}) sobre uma subamostra estratificada de $40.000$ registros do treino. Em seguida, realizamos valida\c{c}\~ao cruzada estratificada \textbf{5-fold} no treino completo ($160.000$ registros) para obter m\'edia e desvio padr\~ao das m\'etricas. O limiar de decis\~ao $\tau$ de cada modelo foi escolhido sobre as predi\c{c}\~oes \textit{out-of-fold} maximizando o F1. A compara\c{c}\~ao estat\'istica entre o melhor modelo (maior AUC-ROC m\'edia na CV) e os demais foi verificada por teste $t$ pareado nas 5 dobras. Os hiperpar\^ametros selecionados constam na Tabela~\ref{tab:hiperparams}.
+
+\begin{table}[ht]
+\centering
+\caption{Espa\c{c}o e configura\c{c}\~ao final de hiperpar\^ametros selecionada na busca aleat\'oria.}
+\label{tab:hiperparams}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}l>{\raggedright\arraybackslash}p{11.0cm}@{}}
+\toprule
+\textbf{Modelo} & \textbf{Melhores hiperpar\^ametros (\texttt{RandomizedSearchCV}, 3-fold, AUC-ROC)} \\
+\midrule
+Regress\~ao Log\'istica & $C = 0{,}2538$, \texttt{class\_weight='balanced'}, \texttt{solver='lbfgs'}, \texttt{max\_iter=3000}. \\
+LightGBM & \texttt{n\_estimators=661}, \texttt{learning\_rate=0.0376}, \texttt{num\_leaves=17}, \texttt{min\_child\_samples=54}, \texttt{subsample=0.8245} (\texttt{freq=1}), \texttt{colsample\_bytree=0.7548}, \texttt{reg\_lambda=1.1044}, \texttt{class\_weight='balanced'}. \\
+MLP & \texttt{hidden\_layer\_sizes=(64,)}, $\alpha = 0{,}00133$, \texttt{learning\_rate\_init=0.00271}, \texttt{batch\_size=512}, \texttt{early\_stopping=True}. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Resultados e Discuss\~ao}
+% ============================================================================
+
+\subsection{Desempenho em Valida\c{c}\~ao Cruzada e Conjunto de Teste}
+
+A Tabela~\ref{tab:cv} apresenta os resultados da valida\c{c}\~ao cruzada 5-fold sobre os $160.000$ registros de treino, e a Tabela~\ref{tab:teste} reporta a avalia\c{c}\~ao \'unica no conjunto de teste ($40.000$ registros). Todos os modelos supervisionados superaram amplamente o \textit{baseline} \textit{Dummy} (AUC-ROC $= 0{,}500$; AUC-PR $= 0{,}281$).
+
+\begin{table}[ht]
+\centering
+\caption{Desempenho na valida\c{c}\~ao cruzada estratificada 5-fold (m\'edia $\pm$ desvio padr\~ao no treino, $n = 160.000$).}
+\label{tab:cv}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Modelo} & \textbf{AUC-ROC} & \textbf{AUC-PR} & \textbf{F1} & \textbf{Precis\~ao} & \textbf{Revoca\c{c}\~ao} & \textbf{Acur. bal.} & \textbf{t/fold (s)} \\
+\midrule
+Dummy (prior) & 0,500$\pm$0,000 & 0,281$\pm$0,000 & 0,438$\pm$0,000 & 0,281$\pm$0,000 & 1,000$\pm$0,000 & 0,500$\pm$0,000 & 3,3 \\
+Reg. Log\'istica & 0,808$\pm$0,002 & 0,630$\pm$0,005 & 0,610$\pm$0,004 & 0,532$\pm$0,003 & 0,715$\pm$0,004 & 0,735$\pm$0,003 & 5,0 \\
+\textbf{LightGBM} & \textbf{0,814$\pm$0,002} & \textbf{0,645$\pm$0,005} & \textbf{0,613$\pm$0,005} & \textbf{0,551$\pm$0,004} & 0,692$\pm$0,006 & \textbf{0,736$\pm$0,004} & 10,1 \\
+MLP & 0,813$\pm$0,001 & 0,643$\pm$0,005 & 0,611$\pm$0,003 & 0,533$\pm$0,017 & \textbf{0,718$\pm$0,026} & \textbf{0,736$\pm$0,001} & 14,5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Avalia\c{c}\~ao final no conjunto de teste ($n = 40.000$), com o melhor valor destacado em negrito.}
+\label{tab:teste}
+\footnotesize
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Modelo} & \textbf{AUC-ROC} & \textbf{AUC-PR} & \textbf{F1} & \textbf{Precis\~ao} & \textbf{Revoca\c{c}\~ao} & \textbf{Acur\'acia bal.} \\
+\midrule
+Dummy (prior) & 0,5000 & 0,2807 & 0,4384 & 0,2807 & 1,0000 & 0,5000 \\
+Regress\~ao Log\'istica & 0,8106 & 0,6382 & 0,6135 & 0,5333 & 0,7223 & 0,7378 \\
+\textbf{LightGBM} & \textbf{0,8178} & \textbf{0,6563} & \textbf{0,6172} & \textbf{0,5523} & 0,6995 & 0,7391 \\
+MLP & 0,8165 & 0,6520 & 0,6146 & 0,5286 & \textbf{0,7339} & \textbf{0,7392} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Na CV 5-fold, o \textbf{LightGBM} obteve a maior AUC-ROC m\'edia ($0{,}814 \pm 0{,}002$), com baixa discrep\^ancia em rela\c{c}\~ao \`a AUC de treino ($0{,}827$), indicando aus\^encia de sobreajuste severo. O teste $t$ pareado confirmou superioridade estatisticamente significativa do LightGBM frente ao \textit{Dummy} ($t = 341{,}779;\, p = 4{,}40\times 10^{-10}$) e \`a Regress\~ao Log\'istica ($t = 111{,}834;\, p = 3{,}83\times 10^{-8}$), enquanto a diferen\c{c}a para a MLP n\~ao foi significativa ao n\'ivel de 5\% ($t = 2{,}037;\, p = 0{,}111$). No teste, o LightGBM liderou em AUC-ROC ($0{,}8178$), AUC-PR ($0{,}6563$), F1 ($0{,}6172$) e Precis\~ao ($0{,}5523$), sendo ainda mais r\'apido que a MLP ($10{,}1$\,s contra $14{,}5$\,s por dobra) e compat\'ivel com TreeSHAP exato, raz\~oes que fundamentam sua escolha como modelo final.
+
+A Figura~\ref{fig:roc_cm} mostra as curvas ROC e Precis\~ao-Revoca\c{c}\~ao comparativas e a matriz de confus\~ao do LightGBM no limiar \'otimo ($\tau = 0{,}532$): de $11.230$ participantes realmente positivos no teste, o modelo identificou $7.855$ verdadeiros positivos (revoca\c{c}\~ao de $69{,}95\%$) e produziu $3.375$ falsos negativos; entre os $28.770$ negativos reais, acertou $22.403$ verdadeiros negativos e gerou $6.367$ falsos positivos.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.63\textwidth]{../resultados/figuras/07_curvas_roc_pr.pdf}
+  \hfill
+  \includegraphics[width=0.35\textwidth]{../resultados/figuras/08_matriz_confusao.pdf}
+  \caption{Curvas ROC e Precis\~ao-Revoca\c{c}\~ao no conjunto de teste (esquerda) e matriz de confus\~ao do LightGBM com limiar $\tau = 0{,}532$ (direita).}
+  \label{fig:roc_cm}
+\end{figure}
+
+\subsection{Interpretabilidade Global e Local}
+
+A Figura~\ref{fig:interpretabilidade} confronta a import\^ancia por permuta\c{c}\~ao no espa\c{c}o original com a distribui\c{c}\~ao de valores TreeSHAP. Os dois m\'etodos convergem quanto aos cinco principais determinantes preditivos: \textbf{renda mensal familiar} (\texttt{Q006}, queda de $0{,}0356$ na AUC ao permutar e $\overline{|\text{SHAP}|} = 0{,}578$), \textbf{posse de computador} (\texttt{Q024}, $0{,}0232$ e $0{,}561$), \textbf{situa\c{c}\~ao de conclus\~ao do Ensino M\'edio} (\texttt{TP\_ST\_CONCLUSAO}, $0{,}0194$ e $0{,}274$), \textbf{UF da prova} (\texttt{SG\_UF\_PROVA}, $0{,}0119$ e $0{,}316$) e \textbf{cor/ra\c{c}a} (\texttt{TP\_COR\_RACA}, $0{,}0073$ e $0{,}238$).
+
+No gr\'afico \textit{beeswarm} (Figura~\ref{fig:interpretabilidade}, direita), observa-se que n\~ao possuir computador (\texttt{Q024\_A}) e pertencer \`as menores faixas de renda (\texttt{Q006\_A}, \texttt{Q006\_B}, \texttt{Q006\_C}) deslocam fortemente o \textit{log-odds} para valores negativos, enquanto j\'a ter conclu\'ido o Ensino M\'edio (\texttt{TP\_ST\_CONCLUSAO\_1}), ter pais com ensino superior ou ocupa\c{c}\~oes t\'ecnico-cient\'ificas (\texttt{Q003\_D}, \texttt{Q004\_D}) e autodeclara\c{c}\~ao branca (\texttt{TP\_COR\_RACA\_1}) elevam a probabilidade prevista. Esses achados s\~ao coerentes com os coeficientes da Regress\~ao Log\'istica (\texttt{Q006\_A} $= -1{,}350$; \texttt{Q006\_B} $= -0{,}975$; \texttt{Q024\_A} $= -0{,}685$; \texttt{TP\_DEPENDENCIA\_ADM\_ESC\_1} $= +1{,}031$; \texttt{Q006\_Q} $= +0{,}691$).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.47\textwidth]{../resultados/figuras/09_importancia_permutacao.pdf}
+  \hfill
+  \includegraphics[width=0.51\textwidth]{../resultados/figuras/11_shap_beeswarm.pdf}
+  \caption{Import\^ancia por permuta\c{c}\~ao no conjunto de teste (esquerda) e diagrama \textit{beeswarm} TreeSHAP das 15 categorias \textit{one-hot} mais influentes no LightGBM (direita).}
+  \label{fig:interpretabilidade}
+\end{figure}
+
+\subsection{An\'alise de Erros e Auditoria de Equidade por Subgrupo}
+
+Embora a discrimina\c{c}\~ao intragrupo (AUC-ROC) mantenha patamar razo\'avel na maior parte dos recortes (Tabela~\ref{tab:grupos}), a aplica\c{c}\~ao de um limiar \'unico ($\tau = 0{,}532$) revela assimetrias severas nas taxas de erro, ilustradas na Figura~\ref{fig:grupos}. Na rede escolar, estudantes da rede \textbf{Privada} (preval\^encia real de $63{,}0\%$) recebem predi\c{c}\~ao positiva em $93{,}4\%$ dos casos, resultando em alt\'issima revoca\c{c}\~ao ($\text{TPR} = 0{,}968$), por\'em com taxa de falsos positivos de $\text{FPR} = 0{,}875$; inversamente, estudantes da rede \textbf{Estadual} (preval\^encia $16{,}8\%$) atingem apenas $\text{TPR} = 0{,}276$ (mais de $72\%$ dos alunos de alto desempenho da rede estadual recebem falso negativo).
+
+Padr\~ao semelhante ocorre em cor/ra\c{c}a e regi\~ao geogr\'afica: participantes brancos t\^em $\text{TPR} = 0{,}807$ ($\text{FPR} = 0{,}387$), ao passo que participantes pretos apresentam $\text{TPR} = 0{,}432$ ($\text{FPR} = 0{,}086$) e pardos $\text{TPR} = 0{,}543$ ($\text{FPR} = 0{,}134$); no recorte regional, a revoca\c{c}\~ao cai de $0{,}778$ no Sudeste para $0{,}530$ no Norte. Como o modelo opera apenas sobre atributos sociodemogr\'aficos e n\~ao possui acesso a esfor\c{c}o, preparo individual ou dom\'inio de conte\'udo, ele superestima o sucesso em perfis privilegiados e subestima estudantes de alto desempenho oriundos de contextos vulner\'aveis.
+
+\begin{table}[ht]
+\centering
+\caption{Auditoria de desempenho e taxas de erro do LightGBM por subgrupo no conjunto de teste ($n \ge 300$).}
+\label{tab:grupos}
+\footnotesize
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+\textbf{Vari\'avel} & \textbf{Grupo} & \textbf{$n$} & \textbf{Prev. real} & \textbf{Prev. pos.} & \textbf{AUC-ROC} & \textbf{TPR} & \textbf{FPR} \\
+\midrule
+Rede da escola & Ausente & 29.316 & 0,262 & 0,336 & 0,813 & 0,679 & 0,214 \\
+Rede da escola & Estadual & 6.604 & 0,168 & 0,111 & 0,721 & 0,276 & 0,078 \\
+Rede da escola & Privada & 3.302 & 0,630 & 0,934 & 0,710 & 0,968 & 0,875 \\
+Rede da escola & Federal & 686 & 0,519 & 0,794 & 0,711 & 0,899 & 0,682 \\
+\midrule
+Cor/ra\c{c}a & Branca & 17.350 & 0,391 & 0,551 & 0,794 & 0,807 & 0,387 \\
+Cor/ra\c{c}a & Parda & 16.520 & 0,200 & 0,216 & 0,801 & 0,543 & 0,134 \\
+Cor/ra\c{c}a & Preta & 4.765 & 0,168 & 0,144 & 0,783 & 0,432 & 0,086 \\
+Cor/ra\c{c}a & Amarela & 617 & 0,269 & 0,314 & 0,874 & 0,735 & 0,160 \\
+Cor/ra\c{c}a & N\~ao declarado & 537 & 0,317 & 0,374 & 0,831 & 0,700 & 0,223 \\
+\midrule
+Sexo & Feminino & 24.534 & 0,260 & 0,325 & 0,832 & 0,693 & 0,196 \\
+Sexo & Masculino & 15.466 & 0,314 & 0,404 & 0,792 & 0,708 & 0,265 \\
+\midrule
+Regi\~ao & Nordeste & 14.586 & 0,232 & 0,256 & 0,821 & 0,616 & 0,148 \\
+Regi\~ao & Sudeste & 13.516 & 0,357 & 0,494 & 0,795 & 0,778 & 0,337 \\
+Regi\~ao & Sul & 4.362 & 0,310 & 0,418 & 0,800 & 0,717 & 0,283 \\
+Regi\~ao & Norte & 4.254 & 0,170 & 0,180 & 0,826 & 0,530 & 0,108 \\
+Regi\~ao & Centro-Oeste & 3.282 & 0,288 & 0,370 & 0,811 & 0,702 & 0,236 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.90\textwidth]{../resultados/figuras/12_grupos_real_vs_previsto.pdf}
+  \caption{Preval\^encia real versus propor\c{c}\~ao prevista de alto desempenho por rede escolar, cor/ra\c{c}a, sexo e regi\~ao.}
+  \label{fig:grupos}
+\end{figure}
+
+% ============================================================================
+\section{A Aplica\c{c}\~ao}
+% ============================================================================
+
+Para tornar o modelo utiliz\'avel por educadores, gestores e pesquisadores sem necessidade de manipula\c{c}\~ao de c\'odigo, desenvolvemos uma aplica\c{c}\~ao web interativa utilizando \textbf{Streamlit}, separada em camada de interface (\texttt{app/app.py}) e n\'ucleo de infer\^encia e valida\c{c}\~ao (\texttt{app/nucleo.py}). A Figura~\ref{fig:arquitetura} apresenta a arquitetura completa da solu\c{c}\~ao, destacando o desacoplamento entre o treinamento \textit{offline} e o servi\c{c}o \textit{online}.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.84\textwidth]{../resultados/figuras/13_arquitetura_aplicacao.pdf}
+  \caption{Arquitetura ponta a ponta do projeto: treinamento reproduz\'ivel (\texttt{src/}), persist\^encia dos artefatos (\texttt{modelos/}) e servi\c{c}o interativo em Streamlit (\texttt{app/}).}
+  \label{fig:arquitetura}
+\end{figure}
+
+\textbf{Reuso exato do pipeline e valida\c{c}\~ao.} A aplica\c{c}\~ao carrega diretamente \texttt{modelos/modelo\_final.joblib} (496~KB), \texttt{metadados.json} e \texttt{rotulos.json}, sem reimplementar imputa\c{c}\~ao ou codifica\c{c}\~ao manual: as entradas passam por \texttt{preparar\_X} e entram diretamente em \texttt{pipeline.predict\_proba()}. Antes da infer\^encia, \texttt{validar\_registro} e \texttt{validar\_dataframe} checam obrigatoriedade, limite em lote e categorias vistas no treino, exibindo erros em portugu\^es quando h\'a entradas inv\'alidas.
+
+\textbf{Funcionalidades e sa\'ida interpret\'avel.} A interface (Figura~\ref{fig:app_screenshots}) organiza-se em tr\^es abas:
+\begin{enumerate}
+  \item \textit{Predi\c{c}\~ao individual}: formul\'ario com 34 atributos rotulados segundo o dicion\'ario do INEP e 4 perfis ilustrativos. Exibe probabilidade, classe frente ao limiar ($0{,}532$), faixa qualitativa de confian\c{c}a, gr\'afico com as 10 maiores contribui\c{c}\~oes locais \textbf{TreeSHAP} e registro opcional de \textit{feedback} an\^onimo em CSV.
+  \item \textit{Predi\c{c}\~ao em lote (CSV)}: oferece CSV modelo, valida esquema e c\'odigos de planilhas enviadas (at\'e $5.000$ linhas) e exporta as predi\c{c}\~oes com probabilidades.
+  \item \textit{Desempenho, \'etica e hist\'orico}: apresenta, junto \`a barra lateral, p\'ublico-alvo, limita\c{c}\~oes, tabelas de teste e equidade e registros recentes de \textit{feedback}.
+\end{enumerate}
+
+\begin{figure}[ht]
+  \centering
+  \setlength{\fboxsep}{0pt}%
+  \fbox{\includegraphics[width=0.47\textwidth]{../resultados/figuras/14_app_tela_inicial.png}}
+  \hfill
+  \fbox{\includegraphics[width=0.47\textwidth]{../resultados/figuras/14_app_resultado_shap.png}}
+  \caption{Aplica\c{c}\~ao Streamlit em execu\c{c}\~ao: tela inicial com barra lateral de limita\c{c}\~oes \'eticas e formul\'ario sociodemogr\'afico (esquerda) e predi\c{c}\~ao calculada com contribui\c{c}\~oes locais TreeSHAP para um perfil de escola p\'ublica (direita).}
+  \label{fig:app_screenshots}
+\end{figure}
+
+A confiabilidade da integra\c{c}\~ao foi verificada por uma su\'ite de 6 testes automatizados (\texttt{tests/test\_pipeline.py}) cobrindo normaliza\c{c}\~ao de entrada, aditividade exata do TreeSHAP ($\text{expit}(\phi_0 + \sum \phi_j) \approx \hat{p}$), rejei\c{c}\~ao de dados inv\'alidos, predi\c{c}\~ao em lote, registro de \textit{feedback} e renderiza\c{c}\~ao de ponta a ponta da interface via \texttt{AppTest} do Streamlit.
+
+% ============================================================================
+\section{Considera\c{c}\~oes \'Eticas e Limita\c{c}\~oes}
+% ============================================================================
+
+O uso de algoritmos preditivos sobre dados sociodemogr\'aficos na educa\c{c}\~ao envolve riscos documentados de perpetua\c{c}\~ao de vi\'es~\cite{baker2022algorithmic,mehrabi2021survey,luz2026enem}. Embora os microdados do INEP sejam anonimizados conforme a LGPD e a aplica\c{c}\~ao n\~ao colete identificadores pessoais no registro de \textit{feedback}, destacam-se quatro limita\c{c}\~oes centrais:
+\begin{itemize}
+  \item \textbf{Correla\c{c}\~ao n\~ao implica determinismo ou m\'erito:} o modelo quantifica associa\c{c}\~oes estruturais no conjunto agregado e n\~ao mede capacidade intelectual, esfor\c{c}o ou potencial individual.
+  \item \textbf{Risco de uso indevido:} a ferramenta jamais deve subsidiar sele\c{c}\~ao, triagem excludente, concess\~ao punitiva de bolsas ou rotulagem de estudantes; seu uso leg\'itimo restringe-se ao diagn\'ostico agregado e ao desenho de a\c{c}\~oes afirmativas e refor\c{c}o pedag\'ogico.
+  \item \textbf{Assimetrias de erro:} como mostrado na Tabela~\ref{tab:grupos}, o limiar \'unico penaliza a revoca\c{c}\~ao em escolas estaduais e entre candidatos pretos e pardos.
+  \item \textbf{Limites de generaliza\c{c}\~ao:} os modelos foram ajustados especificamente sobre participantes presentes nas quatro provas e com reda\c{c}\~ao regular na edi\c{c}\~ao de 2023, n\~ao devendo ser extrapolados sem recalibra\c{c}\~ao para treineiros, ausentes ou edi\c{c}\~oes futuras com mudan\c{c}as no question\'ario.
+\end{itemize}
+
+% ============================================================================
+\section{Conclus\~ao e Trabalhos Futuros}
+% ============================================================================
+
+Este trabalho demonstrou que modelos de aprendizado de m\'aquina treinados exclusivamente sobre atributos sociodemogr\'aficos do ENEM 2023 alcan\c{c}am poder discriminativo consistente ($\text{AUC-ROC} = 0{,}8178$ com LightGBM), respondendo ao objetivo de mapear preditores de alto desempenho sem vazamento de notas. As an\'alises de permuta\c{c}\~ao e TreeSHAP convergem na centralidade da renda familiar (\texttt{Q006}), acesso a computador (\texttt{Q024}), conclus\~ao do Ensino M\'edio, UF e cor/ra\c{c}a, enquanto a auditoria por subgrupos comprova que m\'etricas globais elevadas coexistem com disparidades expressivas de revoca\c{c}\~ao e falsos positivos.
+
+Como trabalhos futuros, destacam-se: (i) calibra\c{c}\~ao probabil\'istica (Platt ou isot\^onica) e p\'os-processamento de equidade por restri\c{c}\~oes de \textit{equalized odds}; (ii) extens\~ao longitudinal comparando m\'ultiplas edi\c{c}\~oes do ENEM p\'os-pandemia; (iii) formula\c{c}\~ao complementar em regress\~ao multi-sa\'ida por \'area de conhecimento; e (iv) implanta\c{c}\~ao p\'ublica em nuvem da aplica\c{c}\~ao Streamlit.
+
+% ============================================================================
+\section*{Declara\c{c}\~ao de Uso de IA}
+% ============================================================================
+
+Em conformidade com as diretrizes de integridade acad\^emica da disciplina, declaramos o uso de ferramentas de intelig\^encia artificial generativa (assistente de codifica\c{c}\~ao no ambiente Antigravity baseado em modelos Gemini) como apoio pontual na depura\c{c}\~ao de c\'odigo Python, estrutura\c{c}\~ao da interface Streamlit, elabora\c{c}\~ao da su\'ite de testes automatizados e revis\~ao de reda\c{c}\~ao cient\'ifica e formata\c{c}\~ao \LaTeX. Todos os experimentos computacionais, n\'umeros, tabelas, figuras e refer\^encias bibliogr\'aficas relatados neste artigo correspondem integralmente \`as execu\c{c}\~oes reais do c\'odigo do reposit\'orio e a fontes verificadas pela equipe.
+
+% ============================================================================
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}
