@@ -15,7 +15,7 @@ O projeto investiga até que ponto variáveis sociodemográficas e do questioná
 ## Estrutura do repositório
 
 ```text
-Projeto-IA/
+modelo-de-predicao-de-alto-desempenho-enem/
 ├── app/
 │   ├── app.py              # Interface Streamlit (predição individual, lote CSV, ética e histórico)
 │   └── nucleo.py           # Validação de entradas, inferência com pipeline salvo, TreeSHAP e logs
@@ -68,8 +68,8 @@ O repositório já inclui `modelos/modelo_final.joblib`, `modelos/metadados.json
 ### 1. Clonar o repositório e criar o ambiente virtual
 
 ```bash
-git clone https://github.com/Douglas-Au/Projeto-IA.git
-cd Projeto-IA
+git clone https://github.com/Douglas-Au/modelo-de-predicao-de-alto-desempenho-enem.git
+cd modelo-de-predicao-de-alto-desempenho-enem
 python3 -m venv .venv
 source .venv/bin/activate   # No Windows: .venv\Scripts\activate
 pip install --upgrade pip
