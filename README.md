@@ -8,7 +8,7 @@ O projeto investiga até que ponto variáveis sociodemográficas e do questioná
 
 ## Vídeo de demonstração
 
-- **Link do vídeo (até 5 min):** *[inserir link público do vídeo antes da submissão final]*
+- **Link do vídeo (até 5 min):** https://drive.google.com/drive/folders/1Rmf5YKOiQlBiOqXwa-x3NwlDvo9FX6dT?usp=sharing
 
 ---
 
